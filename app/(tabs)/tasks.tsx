@@ -6,22 +6,32 @@ import DateTimePicker, {
 import * as Location from 'expo-location';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import {
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
 
 import { AnimatedEntrance } from '@/src/components/ui/AnimatedEntrance';
 import { AppText } from '@/src/components/ui/AppText';
 import { Button } from '@/src/components/ui/Button';
+import { MoneyField } from '@/src/components/ui/MoneyField';
 import { Screen } from '@/src/components/ui/Screen';
 import { SurfaceCard } from '@/src/components/ui/SurfaceCard';
 import { TaskListSkeleton } from '@/src/components/ui/SkeletonLoader';
 import { useAuth } from '@/src/features/auth/AuthContext';
+import type { Skill } from '@/src/features/auth/types';
 import { OpenTasksMap } from '@/src/features/tasks/OpenTasksMap';
 import {
   taskApi,
   type Coordinates,
   type TaskCard as TaskCardData,
 } from '@/src/features/tasks/task-api';
-import { ApiError } from '@/src/lib/api';
+import { ApiError, skillsApi } from '@/src/lib/api';
 import { radius, spacing, useAppTheme } from '@/src/theme';
 
 type TaskTab = 'mine' | 'open';
@@ -29,6 +39,9 @@ type OpenView = 'list' | 'map';
 type MineView = 'current' | 'previous';
 type DateRange = { from: Date | null; to: Date | null };
 type DateField = 'from' | 'to';
+type OpenTaskFilters = { category: string; minPrice: string; maxPrice: string };
+
+const EMPTY_OPEN_FILTERS: OpenTaskFilters = { category: '', minPrice: '', maxPrice: '' };
 
 function apiDate(date: Date) {
   const year = date.getFullYear();
@@ -47,10 +60,23 @@ function displayDate(date: Date | null) {
     : 'Any date';
 }
 
+function skillIconName(skill: Skill): keyof typeof Ionicons.glyphMap {
+  return skill.iconName && skill.iconName in Ionicons.glyphMap
+    ? (skill.iconName as keyof typeof Ionicons.glyphMap)
+    : 'construct-outline';
+}
+
 function money(amount: number | null) {
   return amount == null
     ? 'Price to agree'
     : `₦${amount.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function priceFilterLabel(minimum: string, maximum: string) {
+  if (minimum && maximum) return `${money(Number(minimum))} to ${money(Number(maximum))}`;
+  if (minimum) return `From ${money(Number(minimum))}`;
+  if (maximum) return `Up to ${money(Number(maximum))}`;
+  return null;
 }
 
 type StageTone = 'primary' | 'info' | 'warning' | 'success' | 'muted';
@@ -238,6 +264,11 @@ export default function TasksScreen() {
   });
   const [activeDateField, setActiveDateField] = useState<DateField | null>(null);
   const [dateFilterError, setDateFilterError] = useState('');
+  const [skills, setSkills] = useState<Skill[]>([]);
+  const [taskFilterVisible, setTaskFilterVisible] = useState(false);
+  const [openFilters, setOpenFilters] = useState<OpenTaskFilters>(EMPTY_OPEN_FILTERS);
+  const [draftOpenFilters, setDraftOpenFilters] = useState<OpenTaskFilters>(EMPTY_OPEN_FILTERS);
+  const [openFilterError, setOpenFilterError] = useState('');
   const requestVersion = useRef(0);
   const workerLocationRef = useRef<Coordinates | null>(null);
   const isWorker = user?.role === 'RUNNER';
@@ -246,6 +277,29 @@ export default function TasksScreen() {
   const previousFromDate = previousDates.from ? apiDate(previousDates.from) : undefined;
   const previousToDate = previousDates.to ? apiDate(previousDates.to) : undefined;
   const hasPreviousDateFilter = Boolean(previousFromDate || previousToDate);
+  const hasOpenFilters = Boolean(
+    openFilters.category || openFilters.minPrice || openFilters.maxPrice,
+  );
+  const activeOpenFilterCount = [
+    openFilters.category,
+    openFilters.minPrice || openFilters.maxPrice,
+  ].filter(Boolean).length;
+
+  useEffect(() => {
+    if (!isWorker) return;
+    let active = true;
+    skillsApi
+      .list()
+      .then((result) => {
+        if (active) setSkills(result.filter((skill) => skill.active));
+      })
+      .catch(() => {
+        if (active) setSkills([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isWorker]);
 
   useEffect(() => {
     if (view === 'map' || view === 'list') setOpenView(view);
@@ -314,6 +368,31 @@ export default function TasksScreen() {
     setDateFilterError('');
   }, []);
 
+  const openTaskFilter = useCallback(() => {
+    setDraftOpenFilters(openFilters);
+    setOpenFilterError('');
+    setTaskFilterVisible(true);
+  }, [openFilters]);
+
+  const applyOpenFilters = useCallback(() => {
+    const minimum = draftOpenFilters.minPrice ? Number(draftOpenFilters.minPrice) : null;
+    const maximum = draftOpenFilters.maxPrice ? Number(draftOpenFilters.maxPrice) : null;
+    if (minimum != null && maximum != null && minimum > maximum) {
+      setOpenFilterError('Minimum price cannot be greater than maximum price.');
+      return;
+    }
+    setOpenFilters(draftOpenFilters);
+    setTaskFilterVisible(false);
+    setOpenFilterError('');
+  }, [draftOpenFilters]);
+
+  const clearOpenFilters = useCallback(() => {
+    setDraftOpenFilters(EMPTY_OPEN_FILTERS);
+    setOpenFilters(EMPTY_OPEN_FILTERS);
+    setTaskFilterVisible(false);
+    setOpenFilterError('');
+  }, []);
+
   const selectTab = useCallback(
     (nextTab: TaskTab) => {
       setTab(nextTab);
@@ -353,7 +432,11 @@ export default function TasksScreen() {
                 ? { fromDate: previousFromDate, toDate: previousToDate }
                 : undefined,
             )
-          : taskApi.open(nextPage, coordinates ?? undefined, radiusKm, zoneOnly, forceRefresh));
+          : taskApi.open(nextPage, coordinates ?? undefined, radiusKm, zoneOnly, forceRefresh, {
+              ...(openFilters.category ? { category: openFilters.category } : {}),
+              ...(openFilters.minPrice ? { minPrice: Number(openFilters.minPrice) } : {}),
+              ...(openFilters.maxPrice ? { maxPrice: Number(openFilters.maxPrice) } : {}),
+            }));
         if (version !== requestVersion.current) return;
         setItems((previous) =>
           nextPage === 0
@@ -380,7 +463,7 @@ export default function TasksScreen() {
         }
       }
     },
-    [activeTab, mineView, previousFromDate, previousToDate, radiusKm, zoneOnly],
+    [activeTab, mineView, openFilters, previousFromDate, previousToDate, radiusKm, zoneOnly],
   );
 
   useFocusEffect(
@@ -473,23 +556,52 @@ export default function TasksScreen() {
                   : 'Current tasks'}
           </AppText>
           {activeTab === 'open' ? (
-            <View style={[styles.viewToggle, { backgroundColor: colors.surfaceSecondary }]}>
-              {(['list', 'map'] as OpenView[]).map((view) => (
-                <Pressable
-                  key={view}
-                  onPress={() => setOpenView(view)}
-                  style={[
-                    styles.viewChoice,
-                    openView === view && { backgroundColor: colors.surface },
-                  ]}
-                >
-                  <Ionicons
-                    name={view === 'list' ? 'list-outline' : 'map-outline'}
-                    size={18}
-                    color={openView === view ? colors.primary : colors.textMuted}
-                  />
-                </Pressable>
-              ))}
+            <View style={styles.openHeadingActions}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Filter open tasks${activeOpenFilterCount ? `, ${activeOpenFilterCount} active` : ''}`}
+                accessibilityState={{ selected: hasOpenFilters }}
+                onPress={openTaskFilter}
+                style={({ pressed }) => [
+                  styles.openFilterButton,
+                  {
+                    backgroundColor: hasOpenFilters ? colors.primarySoft : colors.surfaceSecondary,
+                    opacity: pressed ? 0.72 : 1,
+                  },
+                ]}
+              >
+                <Ionicons
+                  name={hasOpenFilters ? 'options' : 'options-outline'}
+                  size={19}
+                  color={hasOpenFilters ? colors.primary : colors.textMuted}
+                />
+                {activeOpenFilterCount ? (
+                  <View style={[styles.filterCount, { backgroundColor: colors.primary }]}>
+                    <AppText style={styles.filterCountText}>{activeOpenFilterCount}</AppText>
+                  </View>
+                ) : null}
+              </Pressable>
+              <View style={[styles.viewToggle, { backgroundColor: colors.surfaceSecondary }]}>
+                {(['list', 'map'] as OpenView[]).map((view) => (
+                  <Pressable
+                    key={view}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Show open tasks as ${view}`}
+                    accessibilityState={{ selected: openView === view }}
+                    onPress={() => setOpenView(view)}
+                    style={[
+                      styles.viewChoice,
+                      openView === view && { backgroundColor: colors.surface },
+                    ]}
+                  >
+                    <Ionicons
+                      name={view === 'list' ? 'list-outline' : 'map-outline'}
+                      size={18}
+                      color={openView === view ? colors.primary : colors.textMuted}
+                    />
+                  </Pressable>
+                ))}
+              </View>
             </View>
           ) : mineView === 'previous' ? (
             <Pressable
@@ -522,6 +634,27 @@ export default function TasksScreen() {
               {displayDate(previousDates.from)} to {displayDate(previousDates.to)}
             </AppText>
             <Pressable accessibilityRole="button" onPress={clearDateFilter}>
+              <AppText variant="caption" color={colors.primary}>
+                Clear
+              </AppText>
+            </Pressable>
+          </View>
+        ) : null}
+        {activeTab === 'open' && hasOpenFilters ? (
+          <View style={styles.appliedDateLine}>
+            <AppText
+              variant="caption"
+              color={colors.textSecondary}
+              style={styles.appliedFilterText}
+            >
+              {[
+                openFilters.category || null,
+                priceFilterLabel(openFilters.minPrice, openFilters.maxPrice),
+              ]
+                .filter(Boolean)
+                .join(' • ')}
+            </AppText>
+            <Pressable accessibilityRole="button" onPress={clearOpenFilters}>
               <AppText variant="caption" color={colors.primary}>
                 Clear
               </AppText>
@@ -663,6 +796,108 @@ export default function TasksScreen() {
       </AnimatedEntrance>
 
       <Modal
+        visible={taskFilterVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setTaskFilterVisible(false)}
+      >
+        <KeyboardAvoidingView
+          style={styles.dateFilterOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setTaskFilterVisible(false)} />
+          <View style={[styles.taskFilterSheet, { backgroundColor: colors.surface }]}>
+            <View style={styles.dateFilterHeader}>
+              <View style={styles.dateFilterHeadingCopy}>
+                <AppText variant="title">Filter open tasks</AppText>
+                <AppText color={colors.textSecondary}>
+                  Narrow nearby work by service and budget.
+                </AppText>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Close task filters"
+                onPress={() => setTaskFilterVisible(false)}
+                style={styles.sheetCloseButton}
+              >
+                <Ionicons name="close" size={23} color={colors.text} />
+              </Pressable>
+            </View>
+
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={styles.taskFilterContent}
+            >
+              <View style={styles.filterSection}>
+                <AppText variant="bodyMedium">Category</AppText>
+                <View style={styles.categoryChoices}>
+                  <CategoryFilterChoice
+                    label="All categories"
+                    icon="apps-outline"
+                    selected={!draftOpenFilters.category}
+                    onPress={() => setDraftOpenFilters((current) => ({ ...current, category: '' }))}
+                  />
+                  {skills.map((skill) => (
+                    <CategoryFilterChoice
+                      key={skill.id}
+                      label={skill.name}
+                      icon={skillIconName(skill)}
+                      selected={draftOpenFilters.category === skill.name}
+                      onPress={() =>
+                        setDraftOpenFilters((current) => ({
+                          ...current,
+                          category: skill.name,
+                        }))
+                      }
+                    />
+                  ))}
+                </View>
+              </View>
+
+              <View style={styles.filterSection}>
+                <View style={styles.priceHeading}>
+                  <AppText variant="bodyMedium">Price range</AppText>
+                  <AppText variant="caption" color={colors.textMuted}>
+                    Leave either amount empty if it does not matter.
+                  </AppText>
+                </View>
+                <MoneyField
+                  label="Minimum price"
+                  value={draftOpenFilters.minPrice}
+                  keyboardAware={false}
+                  onChangeText={(minPrice) => {
+                    setOpenFilterError('');
+                    setDraftOpenFilters((current) => ({ ...current, minPrice }));
+                  }}
+                />
+                <MoneyField
+                  label="Maximum price"
+                  value={draftOpenFilters.maxPrice}
+                  keyboardAware={false}
+                  onChangeText={(maxPrice) => {
+                    setOpenFilterError('');
+                    setDraftOpenFilters((current) => ({ ...current, maxPrice }));
+                  }}
+                />
+              </View>
+
+              {openFilterError ? (
+                <AppText variant="caption" color={colors.danger}>
+                  {openFilterError}
+                </AppText>
+              ) : null}
+            </ScrollView>
+
+            <View style={styles.filterActions}>
+              <Button label="Show matching tasks" icon="checkmark" onPress={applyOpenFilters} />
+              <Button label="Reset filters" variant="ghost" onPress={clearOpenFilters} />
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      <Modal
         visible={dateFilterVisible}
         transparent
         animationType="fade"
@@ -748,6 +983,40 @@ function DateFieldButton({
       </AppText>
       <AppText variant="bodyMedium" color={value ? colors.text : colors.textMuted}>
         {displayDate(value)}
+      </AppText>
+    </Pressable>
+  );
+}
+
+function CategoryFilterChoice({
+  label,
+  icon,
+  selected,
+  onPress,
+}: {
+  label: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  selected: boolean;
+  onPress(): void;
+}) {
+  const { colors } = useAppTheme();
+  return (
+    <Pressable
+      accessibilityRole="radio"
+      accessibilityState={{ checked: selected }}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.categoryChoice,
+        {
+          borderColor: selected ? colors.primary : colors.border,
+          backgroundColor: selected ? colors.primarySoft : colors.surface,
+          opacity: pressed ? 0.75 : 1,
+        },
+      ]}
+    >
+      <Ionicons name={icon} size={17} color={selected ? colors.primary : colors.textMuted} />
+      <AppText variant="caption" color={selected ? colors.primary : colors.textSecondary}>
+        {label}
       </AppText>
     </Pressable>
   );
@@ -953,6 +1222,27 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
+  openHeadingActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  openFilterButton: {
+    position: 'relative',
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  filterCount: {
+    position: 'absolute',
+    right: -2,
+    top: -3,
+    minWidth: 17,
+    height: 17,
+    borderRadius: 9,
+    paddingHorizontal: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  filterCountText: { color: '#FFFFFF', fontSize: 10, lineHeight: 12 },
   dateFilterButton: {
     position: 'relative',
     width: 42,
@@ -976,6 +1266,7 @@ const styles = StyleSheet.create({
     gap: spacing.md,
     paddingBottom: spacing.xs,
   },
+  appliedFilterText: { flex: 1 },
   viewToggle: { flexDirection: 'row', borderRadius: radius.md, padding: 3 },
   viewChoice: {
     width: 38,
@@ -1062,12 +1353,26 @@ const styles = StyleSheet.create({
     padding: spacing.xl,
     paddingBottom: spacing.xxxl,
   },
+  taskFilterSheet: {
+    maxHeight: '90%',
+    gap: spacing.lg,
+    borderTopLeftRadius: radius.xl,
+    borderTopRightRadius: radius.xl,
+    padding: spacing.xl,
+    paddingBottom: spacing.xxl,
+  },
   dateFilterHeader: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: spacing.lg,
   },
   dateFilterHeadingCopy: { flex: 1, gap: spacing.xs },
+  sheetCloseButton: {
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   dateFilterClose: {
     width: 38,
     height: 38,
@@ -1078,4 +1383,19 @@ const styles = StyleSheet.create({
   dateFields: { gap: spacing.sm },
   dateField: { gap: 4, paddingVertical: spacing.sm },
   dateConnector: { width: 1, height: 18, marginLeft: spacing.sm },
+  taskFilterContent: { gap: spacing.xl, paddingBottom: spacing.sm },
+  filterSection: { gap: spacing.md },
+  categoryChoices: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  categoryChoice: {
+    minHeight: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderWidth: 1,
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  priceHeading: { gap: 3 },
+  filterActions: { gap: spacing.xs },
 });

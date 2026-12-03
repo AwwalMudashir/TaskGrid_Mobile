@@ -49,6 +49,12 @@ export type TaskCard = {
   zoneName: string | null;
 };
 
+export type OpenTaskFilters = {
+  category?: string;
+  minPrice?: number;
+  maxPrice?: number;
+};
+
 export type TaskBid = {
   id: string;
   runnerId: string;
@@ -396,7 +402,14 @@ export const taskApi = {
       { authenticated: true },
     );
   },
-  open(page = 0, coordinates?: Coordinates, radiusKm = 15, zoneOnly = false, forceRefresh = false) {
+  open(
+    page = 0,
+    coordinates?: Coordinates,
+    radiusKm = 15,
+    zoneOnly = false,
+    forceRefresh = false,
+    filters: OpenTaskFilters = {},
+  ) {
     const normalized = coordinates
       ? {
           latitude: Number(coordinates.latitude.toFixed(4)),
@@ -406,7 +419,8 @@ export const taskApi = {
     const locationQuery = normalized
       ? `&latitude=${normalized.latitude}&longitude=${normalized.longitude}&radiusKm=${radiusKm}&zoneOnly=${zoneOnly}`
       : '';
-    const path = `/tasks/open?page=${page}${locationQuery}`;
+    const filterQuery = `${filters.category ? `&category=${encodeURIComponent(filters.category)}` : ''}${filters.minPrice != null ? `&minPrice=${filters.minPrice}` : ''}${filters.maxPrice != null ? `&maxPrice=${filters.maxPrice}` : ''}`;
+    const path = `/tasks/open?page=${page}${locationQuery}${filterQuery}`;
     return cachedApiRequest<TaskPage>(
       path,
       {
