@@ -10,7 +10,7 @@ This repository contains the Expo React Native Android application used by both 
 2. [System components](#system-components)
 3. [Main features](#main-features)
 4. [Prerequisites](#prerequisites)
-5. [Option 1: install and test the supplied APK](#option-1-install-and-test-the-supplied-apk)
+5. [Option 1: install and test the latest APK](#option-1-install-and-test-the-latest-apk)
 6. [Option 2: run the mobile source with the live backend](#option-2-run-the-mobile-source-with-the-live-backend)
 7. [Option 3: run the complete system locally](#option-3-run-the-complete-system-locally)
 8. [Run the administrator dashboard](#run-the-administrator-dashboard)
@@ -24,7 +24,9 @@ This repository contains the Expo React Native Android application used by both 
 
 ## Recommended evaluator route
 
-The easiest way to evaluate TaskGrid is to install the supplied preview APK and use the hosted backend. This route does not require Android Studio, Java, Maven, PostgreSQL, Docker, or Metro.
+The easiest way to evaluate TaskGrid is to install the latest preview APK from Expo EAS and use the hosted backend. This route does not require Android Studio, Java, Maven, PostgreSQL, Docker, or Metro.
+
+Latest Android APK build: [Download TaskGrid from Expo EAS](https://expo.dev/accounts/awwals-team/projects/taskgrid-mobile/builds/908e2d55-65c4-4672-b60d-ef97c5599bb9)
 
 The live backend base URL is:
 
@@ -50,12 +52,13 @@ If the service has been idle, its hosting provider may need a short time to star
 
 Use this order for a straightforward evaluation:
 
-1. Install the supplied TaskGrid APK on an Android phone.
-2. Allow notifications, camera, microphone, photos, and location when the relevant feature requests them.
-3. Confirm that the live health URL reports `UP`.
-4. Open TaskGrid directly from the phone's application list.
-5. Register a client or worker account, or request prepared evaluator accounts from the project owner.
-6. Use separate client and worker accounts to test the complete task lifecycle.
+1. Open the latest Expo EAS build link above and download the TaskGrid APK.
+2. Install the APK on an Android phone.
+3. Allow notifications, camera, microphone, photos, and location when the relevant feature requests them.
+4. Confirm that the live health URL reports `UP`.
+5. Open TaskGrid directly from the phone's application list.
+6. Register a client or worker account, or use prepared evaluator accounts when available.
+7. Use separate client and worker accounts to test the complete task lifecycle.
 
 > The preview APK is independent of Expo Go and does not need a computer after installation. It contains the live API address used at build time.
 
@@ -94,7 +97,7 @@ Use this order for a straightforward evaluation:
 
 Only install the tools needed for the route you intend to use.
 
-### For the supplied APK only
+### For the latest APK only
 
 - An Android phone.
 - Internet access.
@@ -135,13 +138,13 @@ docker compose version
 java -version
 ```
 
-## Option 1: install and test the supplied APK
+## Option 1: install and test the latest APK
 
 This is the recommended route for a project demonstration or academic evaluation.
 
 ### Step 1: obtain the APK
 
-Download the latest TaskGrid preview APK supplied by the project owner or from the relevant Expo EAS build page.
+Open the [latest TaskGrid Expo EAS build](https://expo.dev/accounts/awwals-team/projects/taskgrid-mobile/builds/908e2d55-65c4-4672-b60d-ef97c5599bb9) and select the option to download the Android APK.
 
 ### Step 2: install it
 
