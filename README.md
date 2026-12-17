@@ -268,6 +268,19 @@ Press `Ctrl+C` in the Metro terminal. The installed application can remain on th
 
 This route runs PostgreSQL/PostGIS, Redis, Mailpit, Spring Boot, and the React Native app on the evaluator's computer. Features that depend on Dojah, Paystack, Cloudinary, Groq, Brevo, Infobip, Expo Push, or Firebase also require valid provider credentials.
 
+The submitted SWE6010 project folder includes two sanitised database scripts:
+
+```text
+SWE6010/
+`-- db/
+    |-- 01-enable-postgis.sql
+    `-- 02-seed-reference-data.sql
+```
+
+They contain only the PostGIS prerequisite, the default skills, their starting prices, and the Lagos pilot GeoZone. They do not contain hosted users, passwords, tokens, KYC records, tasks, messages, payments, images, or other private records.
+
+If the live backend is being used, skip these database-loading instructions. Its database is already configured.
+
 ### Part A: clone the backend
 
 ```powershell
@@ -351,7 +364,24 @@ Expected services:
 
 If PostgreSQL was previously created with another password and authentication fails, restore the original password or remove only the development volume and recreate it. Removing a volume permanently deletes that local database, so do not do this when it contains required data.
 
-### Part D: run backend tests
+### Part D: enable PostGIS in the local database
+
+This step must be completed before Spring Boot starts for the first time. In PowerShell, set the path to the `db` folder included in the submitted SWE6010 project folder:
+
+```powershell
+$taskGridSeedDir = "C:\path\to\SWE6010\db"
+```
+
+Remain in the backend folder containing `docker-compose.yml`, then run:
+
+```powershell
+Get-Content -Raw (Join-Path $taskGridSeedDir "01-enable-postgis.sql") |
+    docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U taskgrid -d taskgrid
+```
+
+The command should display the installed PostGIS version and finish without an SQL error. The script is idempotent, so running it again does not duplicate anything.
+
+### Part E: run backend tests
 
 On Windows:
 
@@ -366,7 +396,7 @@ chmod +x mvnw
 ./mvnw test
 ```
 
-### Part E: start Spring Boot
+### Part F: start Spring Boot and create the tables
 
 On Windows:
 
@@ -398,7 +428,27 @@ Useful local addresses:
 
 Mailpit captures local verification and password-reset emails. It does not send them to an external inbox.
 
-### Part F: connect the mobile app to the local backend
+### Part G: load safe reference data
+
+Keep Spring Boot running. Open another PowerShell terminal in the backend folder containing `docker-compose.yml`, set the submitted database-script location, and run the reference-data script:
+
+```powershell
+$taskGridSeedDir = "C:\path\to\SWE6010\db"
+
+Get-Content -Raw (Join-Path $taskGridSeedDir "02-seed-reference-data.sql") |
+    docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U taskgrid -d taskgrid
+```
+
+On a fresh database, the verification output should show:
+
+- 12 active skills; and
+- an active `LAGOS_METRO_PILOT` zone with a valid boundary.
+
+The backend also has a startup seeder for these 12 default skills. Therefore, the skills may already exist by the time this command runs. The SQL uses conflict-safe inserts and does not overwrite skills that an administrator has edited.
+
+The reference-data script is safe to run again. It does not create demonstration users or copy information from the hosted database. Register local client and worker accounts normally. Local email-verification messages appear in Mailpit at `http://localhost:8025`.
+
+### Part H: connect the mobile app to the local backend
 
 Open a second PowerShell terminal in the mobile repository:
 
@@ -452,7 +502,7 @@ For a phone on the same Wi-Fi instead of USB:
 4. Allow Java and port `8080` through Windows Firewall if prompted.
 5. Ensure the phone and computer use the same network.
 
-### Part G: stop the local system safely
+### Part I: stop the local system safely
 
 1. Press `Ctrl+C` in the Metro terminal.
 2. Press `Ctrl+C` in the Spring Boot terminal.
@@ -559,7 +609,7 @@ npm.cmd run build
 
 ### Suggested manual smoke test
 
-Before a demonstration, confirm:
+You can confirm the following:
 
 - The selected health endpoint reports `UP`.
 - A user can register, receive verification email, and sign in.
@@ -705,12 +755,8 @@ TaskGrid_Mobile/
 - Replace shared demonstration credentials before any real deployment.
 - Do not delete Docker volumes or production records without an intentional backup and deletion plan.
 
-## Repository links
+## GitHub Repository links
 
 - Mobile application: https://github.com/AwwalMudashir/TaskGrid_Mobile
 - Backend API: https://github.com/AwwalMudashir/TaskGrid-Backend
 - Administrator dashboard: https://github.com/AwwalMudashir/TaskGrid-Admin
-
-## Project status
-
-TaskGrid is an academic minimum viable product. It demonstrates the complete marketplace workflow and its supporting safety, payment, location, communication, AI-assistance, and administrative features. It should continue using sandbox credentials and supervised test data until production security, provider approvals, accessibility review, load testing, monitoring, and legal compliance work are completed.
